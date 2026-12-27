@@ -20,9 +20,14 @@
       try { localStorage.setItem(k, s); } catch (e) { /* storage blocked: play without saving */ }
     }
   };
-  const prefs = Object.assign({ lang: 'fi', klondike: 'klondike-1', spider: 'spider-1', freecell: 'freecell', hintAt: 0 }, store.get('prefs', {}));
+  const prefs = Object.assign({ lang: 'fi', size: '', klondike: 'klondike-1', spider: 'spider-1', freecell: 'freecell', hintAt: 0 }, store.get('prefs', {}));
   let stats = store.get('stats', {});
   const savePrefs = () => store.set('prefs', prefs);
+
+  function setSize() {
+    for (const c of ['lg', 'xl']) document.documentElement.classList.toggle(c, prefs.size === c);
+    if (game && !$('game').hidden && !won) { measure(); render(); }
+  }
 
   let T;
   function setLanguage() {
@@ -56,7 +61,7 @@
   function cardElement(c) {
     const e = el('div', 'card' + (E.red(c) ? ' red' : ''));
     const r = E.rank(c), s = E.suit(c);
-    e.innerHTML = `<b>${RANKS[r]}</b>${svg('s' + s, 'pip')}${svg(r > 9 ? 'r' + r : 's' + s, 'big')}`;
+    e.innerHTML = `<b${r === 9 ? ' class="ten"' : ''}>${RANKS[r]}</b>${svg('s' + s, 'pip')}${svg(r > 9 ? 'r' + r : 's' + s, 'big')}`;
     return e;
   }
 
@@ -201,9 +206,10 @@
     const n = m === 'klondike' ? 7 : m === 'spider' ? 10 : 8;
     const w = Math.floor(Math.min((W - 8) / (n * 1.09), H / 6.4, 92) * 2) / 2;
     const gap = Math.min((W - n * w) / (n + 1), w * 0.35);
-    const x0 = (W - n * w - (n - 1) * gap) / 2, h = w * 1.42;
+    const x0 = (W - n * w - (n - 1) * gap) / 2, ar = H <= W ? 1.42 : prefs.size === 'xl' ? 1.72 : prefs.size === 'lg' ? 1.55 : 1.42, h = w * ar; // taller cards when marks are big
     geo = { w, h, H, n, m, x: i => x0 + i * (w + gap), top: 6, tableau: 6 + h + Math.max(8, w * 0.2) };
     b.style.setProperty('--w', w + 'px');
+    b.style.setProperty('--ar', ar);
   }
 
   function origin(k) {
@@ -221,7 +227,7 @@
     for (const k in p) {
       const [x, y] = origin(k), pile = p[k];
       if (k[0] === 't') {
-        const steps = pile.map(c => E.up(c) ? w * 0.7 : w * 0.26);
+        const steps = pile.map(c => E.up(c) ? w * (prefs.size === 'xl' ? 0.8 : 0.7) : w * 0.26);
         const total = steps.slice(0, -1).reduce((a, b) => a + b, 0), room = H - y - h - 6;
         const f = total > room ? room / total : 1;
         let dy = 0;
@@ -463,7 +469,9 @@
       b.setAttribute('aria-pressed', (prefs.lang === 'en' ? 'en' : 'fi') === v);
       return b;
     };
-    sheet(T.settings, [el('h3', '', T.language), option('fi', 'Suomi'), option('en', 'English'),
+    sheet(T.settings, [el('h3', '', T.textSize),
+      segments([['', T.normal], ['lg', T.large], ['xl', T.largest]], prefs.size, v => { prefs.size = v; savePrefs(); setSize(); settingsSheet(); }),
+      el('h3', '', T.language), option('fi', 'Suomi'), option('en', 'English'),
       row(button('plain', T.resetStats, () => ask(T.resetAsk, T.resetWarn, T.reset, () => { stats = {}; store.set('stats', stats); })),
         button('plain', T.close, closeSheet))]);
   }
@@ -529,6 +537,7 @@
     e.style.transform = `rotate(${deg}deg)`;
     $('fan').append(e);
   });
+  setSize();
   setLanguage();
   if (/[?&]debug/.test(location.search)) window.debugGame = { get: () => game, set(s) { game.state = s; render(); } };
 })();
