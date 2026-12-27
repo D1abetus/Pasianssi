@@ -1,0 +1,534 @@
+(function () {
+  'use strict';
+  const E = window.Engine, $ = id => document.getElementById(id);
+  const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+  const MODES = { klondike: ['klondike-1', 'klondike-3'], spider: ['spider-1', 'spider-2', 'spider-4'], freecell: ['freecell'] };
+  const HINT_COOLDOWN = 30; // seconds
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ---------- Storage: Android bridge, or localStorage in a desktop browser ---------- */
+  const store = {
+    get(k, d) {
+      try {
+        const v = window.Android ? Android.load(k) : localStorage.getItem(k);
+        return v ? JSON.parse(v) : d;
+      } catch (e) { return d; }
+    },
+    set(k, v) {
+      const s = v === null ? '' : JSON.stringify(v);
+      if (window.Android) return Android.save(k, s);
+      try { localStorage.setItem(k, s); } catch (e) { /* storage blocked: play without saving */ }
+    }
+  };
+  const prefs = Object.assign({ lang: 'fi', klondike: 'klondike-1', spider: 'spider-1', freecell: 'freecell', hintAt: 0 }, store.get('prefs', {}));
+  let stats = store.get('stats', {});
+  const savePrefs = () => store.set('prefs', prefs);
+
+  let T;
+  function setLanguage() {
+    const l = prefs.lang === 'en' ? 'en' : 'fi'; // Finnish unless English was chosen in settings
+    T = STRINGS[l];
+    document.documentElement.lang = l;
+    document.title = T.title;
+    document.querySelectorAll('[data-t]').forEach(e => { e.textContent = T[e.dataset.t]; });
+    if (!$('home').hidden) renderHome();
+    if (game) showStatus();
+    tickHint();
+  }
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function button(cls, text, fn) {
+    const b = el('button', cls, text);
+    b.addEventListener('click', fn);
+    return b;
+  }
+  const svg = (ref, cls) => `<svg class="${cls || ''}"><use href="#${ref}"/></svg>`;
+  const clock = ms => {
+    const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), pad = n => String(n).padStart(2, '0');
+    return (h ? h + ':' + pad(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + pad(s % 60);
+  };
+
+  function cardElement(c) {
+    const e = el('div', 'card' + (E.red(c) ? ' red' : ''));
+    const r = E.rank(c), s = E.suit(c);
+    e.innerHTML = `<b>${RANKS[r]}</b>${svg('s' + s, 'pip')}${svg(r > 9 ? 'r' + r : 's' + s, 'big')}`;
+    return e;
+  }
+
+  /* ---------- Home ---------- */
+  function segments(options, current, pick, cls) {
+    const box = el('div', 'seg' + (cls || ''));
+    for (const [value, label] of options) {
+      const b = button('', label, () => pick(value));
+      b.setAttribute('aria-pressed', value === current);
+      box.append(b);
+    }
+    return box;
+  }
+
+  function renderHome() {
+    const box = $('modes');
+    box.textContent = '';
+    for (const m in MODES) {
+      const row = el('section', 'mode'), text = el('div');
+      text.append(el('h2', '', T[m]), el('p', '', T[m + 'About']));
+      row.append(text, button('primary', store.get('game-' + prefs[m], null) ? T.resume : T.play, () => open(prefs[m])));
+      if (MODES[m].length > 1)
+        row.append(segments(MODES[m].map(v => [v, T[v]]), prefs[m], v => { prefs[m] = v; savePrefs(); renderHome(); }));
+      box.append(row);
+    }
+  }
+
+  function goHome() {
+    pause(); save(); finishing = false;
+    $('game').hidden = true; $('home').hidden = false;
+    renderHome();
+  }
+
+  /* ---------- Game state ---------- */
+  let game = null;      // { variant, state, history, first, moves, time, started }
+  let since = 0;        // when the running clock was last read, 0 while paused
+  let els = {}, slots = {}, geo = null, pos = {};
+  let finishing = false, won = false;
+
+  function open(variant) {
+    const saved = store.get('game-' + variant, null);
+    $('home').hidden = true; $('game').hidden = false;
+    if (saved && saved.state) { game = saved; build(); resumeClock(); } else start(variant);
+  }
+
+  function start(variant) {
+    const state = E.deal(variant);
+    game = { variant, state, history: [], first: state, moves: 0, time: 0, started: false };
+    build(true);
+    save();
+  }
+
+  function save() {
+    if (!game || won) return;
+    flushClock();
+    store.set('game-' + game.variant, Object.assign({}, game, { history: game.history.slice(-100) }));
+  }
+
+  function flushClock() {
+    if (!since) return;
+    const now = Date.now();
+    game.time += Math.max(0, now - since);
+    since = now;
+  }
+  function pause() { if (game) flushClock(); since = 0; }
+  function resumeClock() {
+    if (game && game.started && !won && !since && !document.hidden && $('scrim').hidden && !$('game').hidden) since = Date.now();
+  }
+
+  const stat = v => Object.assign({ played: 0, won: 0, best: 0, fewest: 0, streak: 0, maxStreak: 0 }, stats[v]);
+  function putStat(v, s) { stats[v] = s; store.set('stats', stats); }
+
+  function commit(next) {
+    if (!next || typeof next === 'string') return false;
+    if (!game.started) {
+      game.started = true;
+      const s = stat(game.variant); s.played++; putStat(game.variant, s);
+    }
+    resumeClock();
+    game.history.push(game.state);
+    if (game.history.length > 1000) game.history.shift();
+    game.state = next;
+    game.moves++;
+    clearHint();
+    render();
+    if (E.isWon(next)) win(); else save();
+    return true;
+  }
+
+  function undo() {
+    if (finishing || won || !game.history.length) return;
+    game.state = game.history.pop();
+    game.moves++;
+    clearHint(); render(); save();
+  }
+
+  function drawCards() {
+    const n = E.draw(game.state);
+    if (n === 'empty-column') toast(T.fillEmpty);
+    else commit(n);
+  }
+
+  function win() {
+    pause();
+    won = true; finishing = false;
+    const s = stat(game.variant), record = s.won > 0 && game.time < s.best;
+    s.won++; s.streak++;
+    s.maxStreak = Math.max(s.maxStreak, s.streak);
+    s.best = s.best ? Math.min(s.best, game.time) : game.time;
+    s.fewest = s.fewest ? Math.min(s.fewest, game.moves) : game.moves;
+    putStat(game.variant, s);
+    store.set('game-' + game.variant, null);
+    const finished = game;
+    setTimeout(() => { if (game === finished) celebrate(); }, 300);
+    setTimeout(() => { if (game === finished && !$('game').hidden) winSheet(record); }, calm ? 500 : 1900);
+  }
+
+  function celebrate() {
+    if (calm) return;
+    const H = $('board').clientHeight, W = $('board').clientWidth;
+    Object.values(els).forEach((e, i) => {
+      e.style.transition = `transform ${0.9 + Math.random() * 0.6}s cubic-bezier(.45,-.35,.8,.6) ${(i % 26) * 0.025}s`;
+      e.style.transform = `translate(${Math.random() * W - geo.w / 2}px,${H + geo.h}px) rotate(${Math.random() * 540 - 270}deg)`;
+    });
+  }
+
+  function finishAll() {
+    if (finishing || !E.canFinish(game.state)) return;
+    finishing = true;
+    $('finish').hidden = true;
+    const mine = game;
+    (function step() {
+      if (!finishing || game !== mine || won) return;
+      commit(E.apply(game.state, E.finishStep(game.state)));
+      setTimeout(step, 80);
+    })();
+  }
+
+  /* ---------- Layout ---------- */
+  function measure() {
+    const b = $('board'), W = b.clientWidth, H = b.clientHeight, m = E.mode(game.state);
+    const n = m === 'klondike' ? 7 : m === 'spider' ? 10 : 8;
+    const w = Math.floor(Math.min((W - 8) / (n * 1.09), H / 6.4, 92) * 2) / 2;
+    const gap = Math.min((W - n * w) / (n + 1), w * 0.35);
+    const x0 = (W - n * w - (n - 1) * gap) / 2, h = w * 1.42;
+    geo = { w, h, H, n, m, x: i => x0 + i * (w + gap), top: 6, tableau: 6 + h + Math.max(8, w * 0.2) };
+    b.style.setProperty('--w', w + 'px');
+  }
+
+  function origin(k) {
+    const i = +k[1], { m, n, w } = geo;
+    if (k[0] === 't') return [geo.x(i), geo.tableau];
+    if (k[0] === 's') return [geo.x(n - 1), geo.top];
+    if (k[0] === 'w') return [geo.x(5), geo.top];
+    if (k[0] === 'c') return [geo.x(i), geo.top];
+    if (m === 'spider') return [geo.x(0) + i * w * 0.5, geo.top];
+    return [geo.x(m === 'freecell' ? i + 4 : i), geo.top];
+  }
+
+  function positions() {
+    const out = {}, p = game.state.piles, { w, h, H } = geo;
+    for (const k in p) {
+      const [x, y] = origin(k), pile = p[k];
+      if (k[0] === 't') {
+        const steps = pile.map(c => E.up(c) ? w * 0.7 : w * 0.26);
+        const total = steps.slice(0, -1).reduce((a, b) => a + b, 0), room = H - y - h - 6;
+        const f = total > room ? room / total : 1;
+        let dy = 0;
+        pile.forEach((c, i) => { out[E.id(c)] = [x, y + dy, i, k]; dy += steps[i] * f; });
+      } else pile.forEach((c, i) => {
+        let dx = 0;
+        if (k === 'w') dx = -Math.min(2, pile.length - 1 - i) * w * 0.44;
+        if (k === 's' && geo.m === 'spider') dx = -Math.floor(i / 10) * w * 0.18;
+        out[E.id(c)] = [x + dx, y, i, k];
+      });
+    }
+    return out;
+  }
+
+  function build(fresh) {
+    won = false; finishing = false; since = 0; pos = {}; els = {}; slots = {};
+    const b = $('board');
+    b.textContent = '';
+    measure();
+    for (const k in game.state.piles) {
+      if (geo.m === 'spider' && k[0] === 'f' && k !== 'f0') continue;
+      const s = el('div', 'slot');
+      s.dataset.pile = k;
+      if (k[0] === 'f' && geo.m !== 'spider') s.innerHTML = svg('s' + k[1]);
+      if (k === 's' && geo.m === 'klondike') s.innerHTML = '<svg class="redo" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5"/></svg>';
+      slots[k] = s;
+      b.append(s);
+    }
+    for (const pile of Object.values(game.state.piles)) for (const c of pile) {
+      const e = els[E.id(c)] = cardElement(c);
+      e.dataset.id = E.id(c);
+      b.append(e);
+    }
+    if (fresh && !calm) {
+      // Deal from the stock corner.
+      for (const e of Object.values(els)) e.style.transform = `translate(${geo.x(geo.n - 1)}px,${-geo.h * 1.3}px)`;
+      void b.offsetWidth;
+    }
+    render();
+    showStatus();
+  }
+
+  function render() {
+    const next = positions();
+    for (const pile of Object.values(game.state.piles)) for (const c of pile) {
+      const i = E.id(c), e = els[i], [x, y, z] = next[i], old = pos[i];
+      e.classList.toggle('up', E.up(c));
+      e.classList.toggle('buried', next[i][3][0] !== 't' && z < pile.length - 3);
+      e.style.transform = `translate(${x}px,${y}px)`;
+      if (!old || old[0] !== x || old[1] !== y || e.classList.contains('drag')) {
+        e.style.zIndex = 500 + z;
+        clearTimeout(e.timer);
+        e.timer = setTimeout(() => { e.style.zIndex = pos[i][2] + 1; }, 200);
+      } else if (old[2] !== z) e.style.zIndex = z + 1;
+      e.classList.remove('drag');
+    }
+    pos = next;
+    for (const k in slots) { const [x, y] = origin(k); slots[k].style.transform = `translate(${x}px,${y}px)`; }
+    $('finish').hidden = finishing || !E.canFinish(game.state);
+    $('b-undo').disabled = !game.history.length;
+    showStatus();
+  }
+
+  function showStatus() {
+    const m = E.mode(game.state);
+    $('g-name').textContent = T[m] + (T[game.variant] && m !== 'freecell' ? ', ' + T[game.variant] : '');
+    $('g-moves').textContent = game.moves + ' ' + (game.moves === 1 ? T.move1 : T.moves);
+    $('g-time').textContent = clock(game.time);
+  }
+
+  /* ---------- Touch ---------- */
+  let drag = null;
+  const board = $('board');
+  board.addEventListener('pointerdown', ev => {
+    if (drag || finishing || won || !ev.isPrimary || ev.button > 0) return;
+    const c = ev.target.closest('.card'), s = ev.target.closest('.slot');
+    if (!c && !s) return;
+    const k = c ? pos[c.dataset.id][3] : s.dataset.pile;
+    const idx = c ? pos[c.dataset.id][2] : -1;
+    drag = { k, idx, x: ev.clientX, y: ev.clientY, on: false, cards: [], pid: ev.pointerId };
+    if (c && k !== 's' && E.canPick(game.state, k, idx))
+      drag.cards = game.state.piles[k].slice(idx).map(E.id);
+    try { board.setPointerCapture(ev.pointerId); } catch (e) { /* pointer already gone */ }
+  });
+  board.addEventListener('pointermove', ev => {
+    if (!drag || ev.pointerId !== drag.pid || !drag.cards.length) return;
+    // The browser version may draw the whole page scaled down.
+    const zoom = document.body.getBoundingClientRect().width / document.body.offsetWidth;
+    const dx = (ev.clientX - drag.x) / zoom, dy = (ev.clientY - drag.y) / zoom;
+    if (!drag.on) {
+      if (Math.hypot(dx, dy) < 8) return;
+      drag.on = true; clearHint();
+      drag.cards.forEach((i, n) => { clearTimeout(els[i].timer); els[i].classList.add('drag'); els[i].style.zIndex = 1000 + n; });
+    }
+    drag.dx = dx; drag.dy = dy;
+    for (const i of drag.cards) els[i].style.transform = `translate(${pos[i][0] + dx}px,${pos[i][1] + dy}px)`;
+  });
+  board.addEventListener('pointerup', ev => {
+    if (!drag || ev.pointerId !== drag.pid) return;
+    const d = drag; drag = null;
+    if (d.on) {
+      const to = dropTarget(d);
+      if (!to || !commit(E.move(game.state, d.k, d.idx, to))) render();
+    } else if (d.k === 's') drawCards();
+    else if (d.cards.length) {
+      const to = E.autoTarget(game.state, d.k, d.idx);
+      if (to) commit(E.move(game.state, d.k, d.idx, to)); else shake(d.cards);
+    }
+  });
+  board.addEventListener('pointercancel', () => { if (drag) { drag = null; render(); } });
+
+  function dropTarget(d) {
+    const x = pos[d.cards[0]][0] + d.dx, y = pos[d.cards[0]][1] + d.dy;
+    let best = null, area = 0;
+    for (const k in game.state.piles) {
+      const pile = game.state.piles[k];
+      if (!E.canMove(game.state, d.k, d.idx, k)) continue;
+      const [px, py] = origin(k);
+      const end = (pile.length ? pos[E.id(pile[pile.length - 1])][1] : py) + geo.h * (k[0] === 't' ? 1.5 : 1);
+      const a = Math.max(0, Math.min(x, px) + geo.w - Math.max(x, px)) * Math.max(0, Math.min(y + geo.h, end) - Math.max(y, py));
+      if (a > area) { area = a; best = k; }
+    }
+    return best;
+  }
+
+  function shake(cards) {
+    if (calm) return;
+    for (const i of cards) els[i].animate(
+      [0, -4, 4, -2, 0].map(o => ({ transform: `translate(${pos[i][0] + o}px,${pos[i][1]}px)` })), 200);
+  }
+
+  /* ---------- Hints ---------- */
+  let hintTimer = 0;
+  function clearHint() {
+    clearTimeout(hintTimer);
+    document.querySelectorAll('.glow').forEach(e => e.classList.remove('glow'));
+  }
+  function hintWait() {
+    const left = Math.ceil((prefs.hintAt - Date.now()) / 1000);
+    // The upper limit protects against the phone's clock being moved back.
+    return left > HINT_COOLDOWN ? 0 : Math.max(0, left);
+  }
+  function tickHint() {
+    const left = hintWait();
+    $('b-hint').disabled = left > 0;
+    $('hint-label').textContent = left ? left + ' s' : T.hint;
+  }
+  function showHint() {
+    if (finishing || won || hintWait()) return;
+    clearHint();
+    const visited = new Set(game.history.map(E.positionKey));
+    const h = E.hint(game.state, 1000, visited);
+    if (!h) return toast(T.noHint);
+    const p = game.state.piles, topOf = k => p[k].length ? els[E.id(p[k][p[k].length - 1])] : slots[k];
+    if (h.type === 'draw') topOf('s').classList.add('glow');
+    else {
+      p[h.from].slice(h.idx).forEach(c => els[E.id(c)].classList.add('glow'));
+      topOf(h.to).classList.add('glow');
+    }
+    hintTimer = setTimeout(clearHint, 2600);
+    prefs.hintAt = Date.now() + HINT_COOLDOWN * 1000;
+    savePrefs(); tickHint();
+  }
+
+  let toastTimer = 0;
+  function toast(text) {
+    $('toast').textContent = text;
+    $('toast').classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => $('toast').classList.remove('on'), 3200);
+  }
+
+  /* ---------- Sheets ---------- */
+  let locked = false;
+  function sheet(title, parts, lock) {
+    pause();
+    locked = !!lock;
+    const s = $('sheet');
+    s.textContent = '';
+    s.setAttribute('aria-label', title);
+    s.append(el('h2', '', title), ...parts);
+    $('scrim').hidden = false;
+    s.scrollTop = 0; s.focus();
+  }
+  function closeSheet() { $('scrim').hidden = true; locked = false; resumeClock(); }
+  const row = (...b) => { const r = el('div', 'row'); r.append(...b); return r; };
+  const closeRow = () => row(button('plain', T.close, closeSheet));
+  $('scrim').addEventListener('click', ev => { if (ev.target === $('scrim') && !locked) closeSheet(); });
+
+  function ask(title, text, action, fn) {
+    sheet(title, [el('p', '', text), row(button('plain', T.cancel, closeSheet), button('primary', action, () => { closeSheet(); fn(); }))]);
+  }
+
+  function newGame() {
+    if (won) { closeSheet(); return start(game.variant); }
+    if (!game.started) return start(game.variant);
+    ask(T.newAsk, T.newWarn, T.startNew, () => {
+      const s = stat(game.variant); s.streak = 0; putStat(game.variant, s);
+      start(game.variant);
+    });
+  }
+
+  function restart() {
+    ask(T.restartAsk, T.restartWarn, T.restartDo, () => {
+      finishing = false;
+      game.state = game.first; game.history = []; game.moves = 0; game.time = 0; since = 0;
+      clearHint(); render(); resumeClock(); save();
+    });
+  }
+
+  function list(pairs) {
+    const d = el('dl');
+    for (const [a, b] of pairs) d.append(el('dt', '', a), el('dd', '', b));
+    return d;
+  }
+
+  function winSheet(record) {
+    const parts = [];
+    if (record) parts.push(el('p', '', T.record));
+    parts.push(list([[T.time, clock(game.time)], [T.movesLabel, game.moves], [T.streak, stat(game.variant).streak]]),
+      row(button('plain', T.home, () => { closeSheet(); goHome(); }), button('primary', T.new, newGame)));
+    sheet(T.won, parts, true);
+  }
+
+  function statsSheet(variant) {
+    const m = Object.keys(MODES).find(k => MODES[k].includes(variant)), s = stat(variant);
+    const parts = [segments(Object.keys(MODES).map(k => [k, T[k]]), m, k => statsSheet(prefs[k]))];
+    if (MODES[m].length > 1) parts.push(segments(MODES[m].map(v => [v, T[v]]), variant, statsSheet, ' sub'));
+    parts.push(list([[T.played, s.played], [T.wins, s.won],
+      [T.winRate, s.played ? Math.round(100 * s.won / s.played) + ' %' : '–'],
+      [T.best, s.won ? clock(s.best) : '–'], [T.fewest, s.fewest || '–'],
+      [T.streak, s.streak], [T.maxStreak, s.maxStreak]]), closeRow());
+    sheet(T.stats, parts);
+  }
+
+  function settingsSheet() {
+    const option = (v, label) => {
+      const b = button('item', label, () => { prefs.lang = v; savePrefs(); setLanguage(); settingsSheet(); });
+      b.setAttribute('aria-pressed', (prefs.lang === 'en' ? 'en' : 'fi') === v);
+      return b;
+    };
+    sheet(T.settings, [el('h3', '', T.language), option('fi', 'Suomi'), option('en', 'English'),
+      row(button('plain', T.resetStats, () => ask(T.resetAsk, T.resetWarn, T.reset, () => { stats = {}; store.set('stats', stats); })),
+        button('plain', T.close, closeSheet))]);
+  }
+
+  function rulesSheet() {
+    const m = E.mode(game.state), ul = el('ul');
+    T[m + 'Rules'].forEach(t => ul.append(el('li', '', t)));
+    sheet(T[m], [ul, el('p', '', T.tips), closeRow()]);
+  }
+
+  function moreSheet() {
+    const item = (t, fn) => button('item', t, fn);
+    const parts = [item(T.rules, rulesSheet), item(T.stats, () => statsSheet(game.variant)), item(T.settings, settingsSheet)];
+    if (game.history.length) parts.unshift(item(T.restart, restart));
+    sheet(T.more, [...parts, closeRow()]);
+  }
+
+  /* ---------- Wiring ---------- */
+  const guarded = fn => () => { if (!won && !finishing) fn(); };
+  $('b-home').addEventListener('click', guarded(goHome));
+  $('b-new').addEventListener('click', guarded(newGame));
+  $('b-undo').addEventListener('click', undo);
+  $('b-hint').addEventListener('click', showHint);
+  $('b-more').addEventListener('click', guarded(moreSheet));
+  $('finish').addEventListener('click', finishAll);
+  $('h-stats').addEventListener('click', () => statsSheet(prefs.klondike));
+  $('h-settings').addEventListener('click', settingsSheet);
+
+  // Called by the Android back button. Returns false when the app should go to the background.
+  window.onBack = function () {
+    if (!$('scrim').hidden) {
+      if (locked) { closeSheet(); goHome(); } else closeSheet();
+      return true;
+    }
+    if (!$('game').hidden) { if (!won && !finishing) goHome(); return true; }
+    return false;
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { pause(); save(); } else resumeClock();
+  });
+  new ResizeObserver(() => {
+    if (!game || won || $('game').hidden || !board.clientWidth) return;
+    drag = null; measure(); render();
+  }).observe(board);
+
+  new ResizeObserver(() => {
+    const { clientWidth: w, clientHeight: h } = document.body;
+    document.documentElement.classList.toggle('wide', w > h && h <= 500);
+  }).observe(document.body);
+
+  let beat = 0;
+  setInterval(() => {
+    tickHint();
+    if (!since) return;
+    flushClock(); showStatus();
+    if (++beat % 20 === 0) save();
+  }, 500);
+
+  [[12, -18], [10 + 13, 0], [26, 18]].forEach(([i, deg]) => {
+    const e = cardElement(i * 2 + 1);
+    e.classList.add('up');
+    e.style.transform = `rotate(${deg}deg)`;
+    $('fan').append(e);
+  });
+  setLanguage();
+  if (/[?&]debug/.test(location.search)) window.debugGame = { get: () => game, set(s) { game.state = s; render(); } };
+})();
