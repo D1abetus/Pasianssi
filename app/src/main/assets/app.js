@@ -624,7 +624,7 @@
     if (++beat % 20 === 0) save();
   }, 500);
 
-  [[12, -18], [11 + 13, 0], [26, 18]].forEach(([i, deg]) => {
+  [[12, -18], [11 + 13, 0], [0, 18]].forEach(([i, deg]) => {
     const e = cardElement(i * 2 + 1);
     e.classList.add('up');
     e.style.transform = `rotate(${deg}deg)`;
