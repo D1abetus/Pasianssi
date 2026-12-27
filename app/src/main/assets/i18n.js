@@ -15,7 +15,7 @@ window.STRINGS = {
     won: 'Voitit pelin!', record: 'Uusi ennätysaika!',
     noHint: 'Hyödyllistä siirtoa ei löytynyt. Kokeile kumoamista tai uutta peliä.',
     fillEmpty: 'Täytä tyhjät pinot ennen korttien jakamista.',
-    textSize: 'Tekstin koko', normal: 'Normaali', large: 'Suuri', largest: 'Suurin', language: 'Kieli',
+    language: 'Kieli',
     resetStats: 'Nollaa tilastot', resetAsk: 'Nollataanko kaikki tilastot?',
     resetWarn: 'Tätä ei voi kumota.', reset: 'Nollaa',
     played: 'Pelatut', wins: 'Voitot', winRate: 'Voitto-%', best: 'Paras aika',
@@ -32,7 +32,8 @@ window.STRINGS = {
       'Pöydän pinoissa kortit laskevat ja värit vuorottelevat.',
       'Neljään vapaaseen paikkaan voi laittaa yhden kortin kuhunkin.',
       'Mitä enemmän paikkoja ja pinoja on tyhjänä, sitä pidemmän sarjan voit siirtää kerralla.'],
-    tips: 'Napauta korttia, niin se siirtyy sopivaan paikkaan, tai raahaa se itse.'
+    tips: 'Napauta korttia, niin se siirtyy sopivaan paikkaan, tai raahaa se itse. Suurenna pöytää levittämällä kahta sormea, ja siirrä sitä raahaamalla tyhjästä kohdasta.',
+    unzoom: 'Koko pöytä'
   },
   en: {
     title: 'Solitaire', klondike: 'Klondike', spider: 'Spider', freecell: 'FreeCell',
@@ -50,7 +51,7 @@ window.STRINGS = {
     won: 'You won!', record: 'New best time!',
     noHint: 'No useful move found. Try undoing or start a new game.',
     fillEmpty: 'Fill the empty columns before dealing.',
-    textSize: 'Text size', normal: 'Normal', large: 'Large', largest: 'Largest', language: 'Language',
+    language: 'Language',
     resetStats: 'Reset statistics', resetAsk: 'Reset all statistics?',
     resetWarn: 'This cannot be undone.', reset: 'Reset',
     played: 'Played', wins: 'Won', winRate: 'Win rate', best: 'Best time',
@@ -67,6 +68,7 @@ window.STRINGS = {
       'Columns run downwards in alternating colours.',
       'Each of the four free cells holds one card.',
       'The more cells and columns are empty, the longer the run you can move at once.'],
-    tips: 'Tap a card to send it to a suitable place, or drag it yourself.'
+    tips: 'Tap a card to send it to a suitable place, or drag it yourself. Spread two fingers to enlarge the table, and drag an empty spot to move it.',
+    unzoom: 'Whole table'
   }
 };

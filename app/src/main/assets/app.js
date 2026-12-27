@@ -20,14 +20,9 @@
       try { localStorage.setItem(k, s); } catch (e) { /* storage blocked: play without saving */ }
     }
   };
-  const prefs = Object.assign({ lang: 'fi', size: '', klondike: 'klondike-1', spider: 'spider-1', freecell: 'freecell', hintAt: 0 }, store.get('prefs', {}));
+  const prefs = Object.assign({ lang: 'fi', klondike: 'klondike-1', spider: 'spider-1', freecell: 'freecell', hintAt: 0 }, store.get('prefs', {}));
   let stats = store.get('stats', {});
   const savePrefs = () => store.set('prefs', prefs);
-
-  function setSize() {
-    for (const c of ['lg', 'xl']) document.documentElement.classList.toggle(c, prefs.size === c);
-    if (game && !$('game').hidden && !won) { measure(); render(); }
-  }
 
   let T;
   function setLanguage() {
@@ -61,7 +56,7 @@
   function cardElement(c) {
     const e = el('div', 'card' + (E.red(c) ? ' red' : ''));
     const r = E.rank(c), s = E.suit(c);
-    e.innerHTML = `<b${r === 9 ? ' class="ten"' : ''}>${RANKS[r]}</b>${svg('s' + s, 'pip')}${svg(r > 9 ? 'r' + r : 's' + s, 'big')}`;
+    e.innerHTML = `<b>${RANKS[r]}</b>${svg('s' + s, 'pip')}${svg(r > 9 ? 'r' + r : 's' + s, 'big')}`;
     return e;
   }
 
@@ -167,6 +162,7 @@
   function win() {
     pause();
     won = true; finishing = false;
+    resetView(true);
     const s = stat(game.variant), record = s.won > 0 && game.time < s.best;
     s.won++; s.streak++;
     s.maxStreak = Math.max(s.maxStreak, s.streak);
@@ -206,10 +202,9 @@
     const n = m === 'klondike' ? 7 : m === 'spider' ? 10 : 8;
     const w = Math.floor(Math.min((W - 8) / (n * 1.09), H / 6.4, 92) * 2) / 2;
     const gap = Math.min((W - n * w) / (n + 1), w * 0.35);
-    const x0 = (W - n * w - (n - 1) * gap) / 2, ar = H <= W ? 1.42 : prefs.size === 'xl' ? 1.72 : prefs.size === 'lg' ? 1.55 : 1.42, h = w * ar; // taller cards when marks are big
+    const x0 = (W - n * w - (n - 1) * gap) / 2, h = w * 1.42;
     geo = { w, h, H, n, m, x: i => x0 + i * (w + gap), top: 6, tableau: 6 + h + Math.max(8, w * 0.2) };
     b.style.setProperty('--w', w + 'px');
-    b.style.setProperty('--ar', ar);
   }
 
   function origin(k) {
@@ -227,7 +222,7 @@
     for (const k in p) {
       const [x, y] = origin(k), pile = p[k];
       if (k[0] === 't') {
-        const steps = pile.map(c => E.up(c) ? w * (prefs.size === 'xl' ? 0.8 : 0.7) : w * 0.26);
+        const steps = pile.map(c => E.up(c) ? w * 0.7 : w * 0.26);
         const total = steps.slice(0, -1).reduce((a, b) => a + b, 0), room = H - y - h - 6;
         const f = total > room ? room / total : 1;
         let dy = 0;
@@ -244,8 +239,10 @@
 
   function build(fresh) {
     won = false; finishing = false; since = 0; pos = {}; els = {}; slots = {};
-    const b = $('board');
+    const b = $('table');
     b.textContent = '';
+    fingers.clear(); drag = pinch = null;
+    resetView();
     measure();
     for (const k in game.state.piles) {
       if (geo.m === 'spider' && k[0] === 'f' && k !== 'f0') continue;
@@ -298,37 +295,125 @@
     $('g-time').textContent = clock(game.time);
   }
 
+  /* ---------- Zoom: the table can be enlarged with two fingers, or with a mouse wheel ---------- */
+  const board = $('board'), table = $('table'), MAX_ZOOM = 3;
+  const view = { x: 0, y: 0, z: 1 };
+
+  function setView(x, y, z, smooth) {
+    if (z < 1.04) z = 1;
+    view.z = Math.min(MAX_ZOOM, z);
+    view.x = Math.min(0, Math.max(board.clientWidth * (1 - view.z), x));
+    view.y = Math.min(0, Math.max(board.clientHeight * (1 - view.z), y));
+    table.classList.toggle('smooth', !!smooth);
+    table.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.z})`;
+    $('unzoom').hidden = view.z === 1;
+  }
+  const resetView = smooth => setView(0, 0, 1, smooth);
+
+  // Point on the board in its own pixels. The browser version may draw the whole page scaled down.
+  function onBoard(ev) {
+    const r = board.getBoundingClientRect(), k = r.width / board.offsetWidth;
+    return [(ev.clientX - r.left) / k, (ev.clientY - r.top) / k];
+  }
+  const onTable = ([x, y]) => [(x - view.x) / view.z, (y - view.y) / view.z];
+
+  // The board handles touch itself. Without this a quick drag can leave Chrome "scrolling",
+  // and the next tap on a button only stops that instead of clicking.
+  for (const type of ['touchstart', 'touchmove'])
+    board.addEventListener(type, ev => { if (ev.cancelable) ev.preventDefault(); }, { passive: false });
+
+  board.addEventListener('wheel', ev => {
+    ev.preventDefault();
+    if (drag || won) return;
+    const [x, y] = onBoard(ev), [tx, ty] = onTable([x, y]);
+    const z = Math.min(MAX_ZOOM, Math.max(1, view.z * Math.exp(-Math.max(-60, Math.min(60, ev.deltaY)) * (ev.ctrlKey ? 0.01 : 0.003))));
+    setView(x - tx * z, y - ty * z, z);
+  }, { passive: false });
+
   /* ---------- Touch ---------- */
-  let drag = null;
-  const board = $('board');
+  let drag = null;           // one finger: a card, or the enlarged table itself
+  let pinch = null;          // two fingers
+  const fingers = new Map(); // pointerId -> position on the board
+
+  function dropDrag() { const d = drag; drag = null; if (d && d.on && !d.pan) render(); }
+
+  function startPinch() {
+    dropDrag();
+    const [a, b] = [...fingers.values()];
+    pinch = { gap: Math.max(20, Math.hypot(a[0] - b[0], a[1] - b[1])), z: view.z, at: onTable([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]) };
+  }
+
   board.addEventListener('pointerdown', ev => {
-    if (drag || finishing || won || !ev.isPrimary || ev.button > 0) return;
-    const c = ev.target.closest('.card'), s = ev.target.closest('.slot');
-    if (!c && !s) return;
-    const k = c ? pos[c.dataset.id][3] : s.dataset.pile;
+    if (ev.button > 0) return;
+    if (ev.isPrimary) { fingers.clear(); pinch = null; dropDrag(); }
+    fingers.set(ev.pointerId, onBoard(ev));
+    try { board.setPointerCapture(ev.pointerId); } catch (e) { /* pointer already gone */ }
+    if (won) return;
+    if (fingers.size === 2) return startPinch();
+    if (fingers.size > 2 || finishing) return;
+    const c = ev.target.closest('.card'), s = ev.target.closest('.slot'), at = onBoard(ev);
+    const k = c ? pos[c.dataset.id][3] : s ? s.dataset.pile : null;
     const idx = c ? pos[c.dataset.id][2] : -1;
-    drag = { k, idx, x: ev.clientX, y: ev.clientY, on: false, cards: [], pid: ev.pointerId };
+    drag = { k, idx, at, from: onTable(at), on: false, cards: [], pid: ev.pointerId, vx: view.x, vy: view.y };
     if (c && k !== 's' && E.canPick(game.state, k, idx))
       drag.cards = game.state.piles[k].slice(idx).map(E.id);
-    try { board.setPointerCapture(ev.pointerId); } catch (e) { /* pointer already gone */ }
+    drag.pan = !drag.cards.length;
   });
+
   board.addEventListener('pointermove', ev => {
-    if (!drag || ev.pointerId !== drag.pid || !drag.cards.length) return;
-    // The browser version may draw the whole page scaled down.
-    const zoom = document.body.getBoundingClientRect().width / document.body.offsetWidth;
-    const dx = (ev.clientX - drag.x) / zoom, dy = (ev.clientY - drag.y) / zoom;
+    if (!fingers.has(ev.pointerId)) return;
+    const at = onBoard(ev);
+    fingers.set(ev.pointerId, at);
+    if (pinch) {
+      if (fingers.size < 2) return;
+      const [a, b] = [...fingers.values()];
+      const z = Math.min(MAX_ZOOM, Math.max(1, pinch.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.gap));
+      setView((a[0] + b[0]) / 2 - pinch.at[0] * z, (a[1] + b[1]) / 2 - pinch.at[1] * z, z);
+      return;
+    }
+    if (!drag || ev.pointerId !== drag.pid) return;
+    const dx = at[0] - drag.at[0], dy = at[1] - drag.at[1];
     if (!drag.on) {
       if (Math.hypot(dx, dy) < 8) return;
-      drag.on = true; clearHint();
-      drag.cards.forEach((i, n) => { clearTimeout(els[i].timer); els[i].classList.add('drag'); els[i].style.zIndex = 1000 + n; });
+      drag.on = true;
+      if (!drag.pan) {
+        clearHint();
+        drag.cards.forEach((i, n) => { clearTimeout(els[i].timer); els[i].classList.add('drag'); els[i].style.zIndex = 1000 + n; });
+        requestAnimationFrame(edgePan);
+      }
     }
-    drag.dx = dx; drag.dy = dy;
-    for (const i of drag.cards) els[i].style.transform = `translate(${pos[i][0] + dx}px,${pos[i][1] + dy}px)`;
+    if (drag.pan) { if (view.z > 1) setView(drag.vx + dx, drag.vy + dy, view.z); } else moveCards(at);
   });
+
+  function moveCards(at) {
+    const [x, y] = onTable(at);
+    drag.now = at; drag.dx = x - drag.from[0]; drag.dy = y - drag.from[1];
+    for (const i of drag.cards) els[i].style.transform = `translate(${pos[i][0] + drag.dx}px,${pos[i][1] + drag.dy}px)`;
+  }
+
+  // While a card is held near the edge of an enlarged table, bring the hidden part into view.
+  function edgePan() {
+    if (!drag || !drag.on || drag.pan) return;
+    if (view.z > 1 && drag.now) {
+      const near = (p, size) => p < 36 ? 7 : p > size - 36 ? -7 : 0;
+      const sx = near(drag.now[0], board.clientWidth), sy = near(drag.now[1], board.clientHeight);
+      if (sx || sy) { setView(view.x + sx, view.y + sy, view.z); moveCards(drag.now); }
+    }
+    requestAnimationFrame(edgePan);
+  }
+
+  function lift(ev) {
+    fingers.delete(ev.pointerId);
+    if (!pinch) return false;
+    if (!fingers.size) pinch = null; // the finger left behind does nothing until it is lifted
+    return true;
+  }
+
   board.addEventListener('pointerup', ev => {
-    if (!drag || ev.pointerId !== drag.pid) return;
+    if (lift(ev) || !drag || ev.pointerId !== drag.pid) return;
     const d = drag; drag = null;
     if (d.on) {
+      if (d.pan) return;
       const to = dropTarget(d);
       if (!to || !commit(E.move(game.state, d.k, d.idx, to))) render();
     } else if (d.k === 's') drawCards();
@@ -337,7 +422,7 @@
       if (to) commit(E.move(game.state, d.k, d.idx, to)); else shake(d.cards);
     }
   });
-  board.addEventListener('pointercancel', () => { if (drag) { drag = null; render(); } });
+  board.addEventListener('pointercancel', ev => { if (!lift(ev)) dropDrag(); });
 
   function dropTarget(d) {
     const x = pos[d.cards[0]][0] + d.dx, y = pos[d.cards[0]][1] + d.dy;
@@ -386,6 +471,15 @@
     else {
       p[h.from].slice(h.idx).forEach(c => els[E.id(c)].classList.add('glow'));
       topOf(h.to).classList.add('glow');
+    }
+    if (view.z > 1) {
+      // A hint outside the visible part would go unnoticed: show the whole table.
+      const B = board.getBoundingClientRect();
+      const hidden = [...document.querySelectorAll('.glow')].some(e => {
+        const r = e.getBoundingClientRect();
+        return r.left < B.left - 2 || r.right > B.right + 2 || r.top < B.top - 2 || r.bottom > B.bottom + 2;
+      });
+      if (hidden) resetView(true);
     }
     hintTimer = setTimeout(clearHint, 2600);
     prefs.hintAt = Date.now() + HINT_COOLDOWN * 1000;
@@ -469,9 +563,7 @@
       b.setAttribute('aria-pressed', (prefs.lang === 'en' ? 'en' : 'fi') === v);
       return b;
     };
-    sheet(T.settings, [el('h3', '', T.textSize),
-      segments([['', T.normal], ['lg', T.large], ['xl', T.largest]], prefs.size, v => { prefs.size = v; savePrefs(); setSize(); settingsSheet(); }),
-      el('h3', '', T.language), option('fi', 'Suomi'), option('en', 'English'),
+    sheet(T.settings, [el('h3', '', T.language), option('fi', 'Suomi'), option('en', 'English'),
       row(button('plain', T.resetStats, () => ask(T.resetAsk, T.resetWarn, T.reset, () => { stats = {}; store.set('stats', stats); })),
         button('plain', T.close, closeSheet))]);
   }
@@ -497,6 +589,7 @@
   $('b-hint').addEventListener('click', showHint);
   $('b-more').addEventListener('click', guarded(moreSheet));
   $('finish').addEventListener('click', finishAll);
+  $('unzoom').addEventListener('click', () => resetView(true));
   $('h-stats').addEventListener('click', () => statsSheet(prefs.klondike));
   $('h-settings').addEventListener('click', settingsSheet);
 
@@ -515,7 +608,7 @@
   });
   new ResizeObserver(() => {
     if (!game || won || $('game').hidden || !board.clientWidth) return;
-    drag = null; measure(); render();
+    dropDrag(); resetView(); measure(); render();
   }).observe(board);
 
   new ResizeObserver(() => {
@@ -537,7 +630,6 @@
     e.style.transform = `rotate(${deg}deg)`;
     $('fan').append(e);
   });
-  setSize();
   setLanguage();
   if (/[?&]debug/.test(location.search)) window.debugGame = { get: () => game, set(s) { game.state = s; render(); } };
 })();
