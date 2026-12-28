@@ -5,7 +5,7 @@
     transform: translate(-50%, -50%) scale(var(--fit, 1)); border-radius: 42px;
     box-shadow: 0 0 0 3px #59635f, 0 0 0 12px #0b0f0e, 0 24px 60px #000a; }
   body::before { content: ''; position: absolute; left: 50%; top: 11px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #050807; }
-  body::after { content: ''; position: absolute; left: 50%; bottom: 8px; width: 120px; height: 4px; margin-left: -60px; border-radius: 2px; background: #b9d3ca99; }
+  body::after { content: ''; position: absolute; left: 50%; bottom: 8px; width: 120px; height: 4px; margin-left: -60px; border-radius: 2px; background: var(--mist); opacity: .6; }
   .turned body { width: 892px; height: 412px; padding: 24px 0 22px 36px; }
   .turned body::before { left: 11px; top: 50%; margin: -7px 0 0; }
   #turn { position: fixed; width: 76px; height: 64px; left: 50%; top: 50%; border-radius: 10px; color: #e4ebe8; font-size: 14px;

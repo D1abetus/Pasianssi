@@ -1,14 +1,21 @@
-:root {
+/* The green theme is the base that the others change. */
+:root, [data-table] {
   --felt: #123f38; --felt-deep: #0c2f2a; --line: #3b6a60; --mist: #b9d3ca; --paper: #fffdf7;
-  --ink: #1b2624; --red: #c5301f; --back: #a8402c; --glow: #ffc94d;
-  --w: 48px;
+  --ink: #1b2624; --red: #c5301f; --back: #a8402c; --glow: #ffc94d; --mark: #ffc94d;
+  --text: #fffdf7; /* on the table; --ink is for cards and dialogs */
 }
+:root { --w: 48px; }
+/* Themes. app.js reads these colours for the Android system bars. */
+[data-table=blue] { --felt: #163c62; --felt-deep: #0e2a47; --line: #41698f; --mist: #bcd3e8; --back: #7d2f49; }
+[data-table=wine] { --felt: #571f30; --felt-deep: #3c1320; --line: #8b4d5f; --mist: #e8c8d0; --back: #2c4d70; }
+[data-table=night] { --felt: #17191d; --felt-deep: #0c0e11; --line: #4b515c; --mist: #b9bfc9; --paper: #eceae3; --text: #f1f0eb; --back: #3f5876; }
+[data-table=light] { --felt: #dbe7df; --felt-deep: #c3d5ca; --line: #8aa496; --mist: #3a5247; --text: #1b2624; --back: #2f6a5a; --glow: #f2a31b; --mark: #c2410c; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
-html, body { height: 100%; margin: 0; overflow: hidden; background: var(--felt); color: var(--paper);
+html, body { height: 100%; margin: 0; overflow: hidden; background: var(--felt); color: var(--text);
   font: 16px/1.4 Roboto, system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
-button:focus-visible { outline: 3px solid var(--glow); outline-offset: 2px; }
+button:focus-visible { outline: 3px solid var(--mark); outline-offset: 2px; }
 main { height: 100%; display: flex; flex-direction: column; }
 .primary { background: var(--glow); color: var(--ink); font-weight: 700; border-radius: 10px; padding: 0 20px; min-height: 48px; }
 
@@ -24,13 +31,13 @@ h1 { font-size: 34px; line-height: 1.1; margin: 6px 0 0; letter-spacing: -.01em;
 .mode .primary { min-width: 104px; }
 .seg { grid-column: 1 / -1; display: flex; background: var(--felt-deep); border-radius: 10px; padding: 4px; }
 .seg button { flex: 1; min-height: 44px; border-radius: 7px; color: var(--mist); }
-.seg button[aria-pressed=true] { background: var(--line); color: var(--paper); font-weight: 600; }
+.seg button[aria-pressed=true] { background: var(--line); color: var(--text); font-weight: 600; }
 #home nav { display: flex; gap: 12px; margin: 4px 0 auto; }
 #home nav button { flex: 1; min-height: 48px; border: 1px solid var(--line); border-radius: 10px; }
 
 /* Game */
 #bar { display: flex; gap: 14px; padding: 8px 12px 6px; font-size: 15px; color: var(--mist); font-variant-numeric: tabular-nums; }
-#bar strong { flex: 1; color: var(--paper); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#bar strong { flex: 1; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #board { position: relative; z-index: 0; flex: 1; min-height: 0; touch-action: none; overflow: hidden; }
 #table { position: absolute; inset: 0; transform-origin: 0 0; }
 #table.smooth { transition: transform .25s; }
@@ -39,7 +46,7 @@ h1 { font-size: 34px; line-height: 1.1; margin: 6px 0 0; letter-spacing: -.01em;
 #tools button { flex: 1 1 0; min-width: 0; min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 13px; color: var(--mist); font-variant-numeric: tabular-nums; }
 #tools button:active { background: var(--felt); }
 #tools button:disabled { opacity: .45; }
-#tools svg { width: 24px; height: 24px; fill: none; stroke: var(--paper); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#tools svg { width: 24px; height: 24px; fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #finish { position: absolute; left: 50%; transform: translateX(-50%); bottom: 122px; z-index: 5; box-shadow: 0 4px 14px #0006; }
 #game { position: relative; }
 #toast { position: absolute; left: 16px; right: 16px; bottom: 74px; margin: auto; max-width: 420px; z-index: 6; background: var(--paper); color: var(--ink);
@@ -63,8 +70,8 @@ h1 { font-size: 34px; line-height: 1.1; margin: 6px 0 0; letter-spacing: -.01em;
 .card.buried { box-shadow: none; }
 .card:not(.up).buried { box-shadow: inset 0 0 0 calc(var(--w) * .055) var(--paper), 0 0 0 .75px #0002; }
 .card.drag { transition: none; box-shadow: 0 0 0 .75px #0007, 0 8px 18px #0007; }
-.glow { outline: 3px solid var(--glow); outline-offset: 0; animation: pulse .8s ease-in-out 3; }
-@keyframes pulse { 50% { outline-color: #ffc94d55; } }
+.glow { outline: 3px solid var(--mark); outline-offset: 0; animation: pulse .8s ease-in-out 3; }
+@keyframes pulse { 50% { outline-color: transparent; } }
 
 /* Sheets */
 #scrim { position: fixed; inset: 0; z-index: 20; background: #04110fb3; display: flex; align-items: center; justify-content: center; padding: 16px; }
@@ -81,6 +88,12 @@ dl { display: grid; grid-template-columns: 1fr auto; gap: 7px 16px; margin: 12px
 dd { margin: 0; font-weight: 600; text-align: right; }
 #sheet .seg { background: #e6e8df; } #sheet .seg button { color: #48544f; } #sheet .seg button[aria-pressed=true] { background: var(--paper); color: var(--ink); }
 #sheet .seg.sub { margin-top: 8px; }
+
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin: 6px 0 4px; }
+.themes button { border: 1px solid #b7bfbb; border-radius: 12px; padding: 5px 5px 8px; font-size: 14px; line-height: 1.2; }
+.themes button[aria-pressed=true] { outline: 3px solid var(--ink); outline-offset: -1px; font-weight: 700; }
+.themes i { --w: 26px; position: relative; display: block; height: 52px; margin-bottom: 6px; border-radius: 8px; background: var(--felt); }
+.themes .card { top: 7px; left: calc(50% - 28px); } .themes .card + .card { left: calc(50% + 2px); }
 
 /* Phone held sideways: app.js sets .wide from the size of the page itself */
 .wide #game { flex-direction: row; flex-wrap: wrap; }

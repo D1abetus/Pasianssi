@@ -20,9 +20,18 @@
       try { localStorage.setItem(k, s); } catch (e) { /* storage blocked: play without saving */ }
     }
   };
-  const prefs = Object.assign({ lang: 'fi', klondike: 'klondike-1', spider: 'spider-1', freecell: 'freecell', hintAt: 0 }, store.get('prefs', {}));
+  const prefs = Object.assign({ lang: 'fi', theme: 'green', klondike: 'klondike-1', spider: 'spider-1', freecell: 'freecell', hintAt: 0 }, store.get('prefs', {}));
   let stats = store.get('stats', {});
   const savePrefs = () => store.set('prefs', prefs);
+
+  const THEMES = ['green', 'blue', 'wine', 'night', 'light'];
+  function setTheme() {
+    if (!THEMES.includes(prefs.theme)) prefs.theme = 'green';
+    const root = document.documentElement;
+    root.dataset.table = prefs.theme;
+    const css = getComputedStyle(root), color = n => css.getPropertyValue(n).trim();
+    if (window.Android && Android.bars) Android.bars(color('--felt'), color('--felt-deep'), prefs.theme === 'light');
+  }
 
   let T;
   function setLanguage() {
@@ -563,7 +572,21 @@
       b.setAttribute('aria-pressed', (prefs.lang === 'en' ? 'en' : 'fi') === v);
       return b;
     };
-    sheet(T.settings, [el('h3', '', T.language), option('fi', 'Suomi'), option('en', 'English'),
+    const themes = el('div', 'themes');
+    for (const v of THEMES) {
+      const b = button('', '', () => {
+        prefs.theme = v; savePrefs(); setTheme();
+        const y = $('sheet').scrollTop; settingsSheet(); $('sheet').scrollTop = y;
+      });
+      b.setAttribute('aria-pressed', prefs.theme === v);
+      const table = el('i'), face = cardElement(1);
+      table.dataset.table = v;
+      face.classList.add('up');
+      table.append(el('div', 'card'), face);
+      b.append(table, T[v]);
+      themes.append(b);
+    }
+    sheet(T.settings, [el('h3', '', T.theme), themes, el('h3', '', T.language), option('fi', 'Suomi'), option('en', 'English'),
       row(button('plain', T.resetStats, () => ask(T.resetAsk, T.resetWarn, T.reset, () => { stats = {}; store.set('stats', stats); })),
         button('plain', T.close, closeSheet))]);
   }
@@ -630,6 +653,7 @@
     e.style.transform = `rotate(${deg}deg)`;
     $('fan').append(e);
   });
+  setTheme();
   setLanguage();
   if (/[?&]debug/.test(location.search)) window.debugGame = { get: () => game, set(s) { game.state = s; render(); } };
 })();

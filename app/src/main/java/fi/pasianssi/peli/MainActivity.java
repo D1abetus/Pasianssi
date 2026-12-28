@@ -4,11 +4,13 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Color;
 import android.graphics.Insets;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebSettings;
@@ -18,13 +20,28 @@ import android.widget.FrameLayout;
 /** Hosts the game, which lives in assets/. The app has no network permission. */
 public class MainActivity extends Activity {
     private WebView web;
+    private FrameLayout root;
+    private SharedPreferences prefs;
 
-    /** Key-value storage offered to the page as window.Android. */
-    public static class Storage {
-        private final SharedPreferences prefs;
-
-        Storage(Context context) {
-            prefs = context.getSharedPreferences("solitaire", Context.MODE_PRIVATE);
+    /** Offered to the page as window.Android: key-value storage and the colours of the system bars. */
+    public class Bridge {
+        @JavascriptInterface
+        public void bars(final String table, final String tools, final boolean light) {
+            final int top;
+            final int bottom;
+            try {
+                top = Color.parseColor(table);
+                bottom = Color.parseColor(tools);
+            } catch (IllegalArgumentException e) {
+                return;
+            }
+            prefs.edit().putInt("barTop", top).putInt("barBottom", bottom).putBoolean("barLight", light).apply();
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    paintBars(top, bottom, light);
+                }
+            });
         }
 
         @JavascriptInterface
@@ -42,12 +59,31 @@ public class MainActivity extends Activity {
         }
     }
 
+    @SuppressWarnings("deprecation") // the older calls are for Android 14 and earlier
+    private void paintBars(int top, int bottom, boolean light) {
+        root.setBackgroundColor(top);
+        web.setBackgroundColor(top);
+        getWindow().setStatusBarColor(top);
+        getWindow().setNavigationBarColor(bottom);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController bars = getWindow().getInsetsController();
+            int dark = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            if (bars != null) {
+                bars.setSystemBarsAppearance(light ? dark : 0, dark);
+            }
+        } else {
+            root.setSystemUiVisibility(light
+                    ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        prefs = getSharedPreferences("solitaire", Context.MODE_PRIVATE);
         web = new WebView(this);
-        web.setBackgroundColor(0xFF123F38);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setVerticalScrollBarEnabled(false);
         web.setHapticFeedbackEnabled(false);
@@ -55,10 +91,9 @@ public class MainActivity extends Activity {
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setTextZoom(100); // card faces are sized to the screen, not to the text setting
-        web.addJavascriptInterface(new Storage(getApplicationContext()), "Android");
+        web.addJavascriptInterface(new Bridge(), "Android");
 
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF123F38);
+        root = new FrameLayout(this);
         root.addView(web, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         if (Build.VERSION.SDK_INT >= 35) {
@@ -74,6 +109,8 @@ public class MainActivity extends Activity {
             });
         }
         setContentView(root);
+        paintBars(prefs.getInt("barTop", 0xFF123F38), prefs.getInt("barBottom", 0xFF0C2F2A),
+                prefs.getBoolean("barLight", false));
         web.loadUrl("file:///android_asset/index.html");
     }
 
