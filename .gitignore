@@ -1,4 +1,5 @@
 *.apk
+!release/Pasianssi.apk
 *.jks
 *.keystore
 password.txt

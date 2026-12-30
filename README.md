@@ -19,5 +19,8 @@ there for opening the project in Android Studio; that route has not been tried y
 The app looks for updates once a day and from a button in settings. It finds a published release (not a draft)
 whose tag is the version number, such as `2.0`, and which has the APK attached. The repository has to be public.
 
+To publish a version: build and sign it, copy the APK to `release/Pasianssi.apk` and push to `main`.
+`.github/workflows/release.yml` then checks the version and the signature and makes the GitHub release.
+
 Updates install over the old version only when signed with the same key (kept outside this repository) and
 when `versionCode` in `app/build.gradle` has gone up. Keep the key private.
