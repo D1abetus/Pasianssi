@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.os.Build;
@@ -17,13 +18,15 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
 
-/** Hosts the game, which lives in assets/. The app has no network permission. */
+import org.json.JSONObject;
+
+/** Hosts the game, which lives in assets/. Only Updater uses the network. */
 public class MainActivity extends Activity {
     private WebView web;
     private FrameLayout root;
     private SharedPreferences prefs;
 
-    /** Offered to the page as window.Android: key-value storage and the colours of the system bars. */
+    /** Offered to the page as window.Android: key-value storage, system bar colours and updates. */
     public class Bridge {
         @JavascriptInterface
         public void bars(final String table, final String tools, final boolean light) {
@@ -42,6 +45,25 @@ public class MainActivity extends Activity {
                     paintBars(top, bottom, light);
                 }
             });
+        }
+
+        @JavascriptInterface
+        public String version() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (PackageManager.NameNotFoundException e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public void checkUpdate() {
+            Updater.check();
+        }
+
+        @JavascriptInterface
+        public void installUpdate() {
+            Updater.install(getApplicationContext());
         }
 
         @JavascriptInterface
@@ -78,6 +100,20 @@ public class MainActivity extends Activity {
         }
     }
 
+    private final Updater.Listener updates = new Updater.Listener() {
+        @Override
+        public void onUpdate(final JSONObject event) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (!isDestroyed()) {
+                        web.evaluateJavascript("window.onUpdate && onUpdate(" + event + ")", null);
+                    }
+                }
+            });
+        }
+    };
+
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle state) {
@@ -91,6 +127,7 @@ public class MainActivity extends Activity {
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setTextZoom(100); // card faces are sized to the screen, not to the text setting
+        settings.setBlockNetworkLoads(true); // the page itself stays offline
         web.addJavascriptInterface(new Bridge(), "Android");
 
         root = new FrameLayout(this);
@@ -111,6 +148,7 @@ public class MainActivity extends Activity {
         setContentView(root);
         paintBars(prefs.getInt("barTop", 0xFF123F38), prefs.getInt("barBottom", 0xFF0C2F2A),
                 prefs.getBoolean("barLight", false));
+        Updater.listener = updates;
         web.loadUrl("file:///android_asset/index.html");
     }
 
@@ -128,6 +166,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (Updater.listener == updates) {
+            Updater.listener = null;
+        }
         web.destroy();
         super.onDestroy();
     }

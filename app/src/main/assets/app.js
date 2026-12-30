@@ -20,7 +20,7 @@
       try { localStorage.setItem(k, s); } catch (e) { /* storage blocked: play without saving */ }
     }
   };
-  const prefs = Object.assign({ lang: 'fi', theme: 'green', klondike: 'klondike-1', spider: 'spider-1', freecell: 'freecell', hintAt: 0 }, store.get('prefs', {}));
+  const prefs = Object.assign({ lang: 'fi', theme: 'green', klondike: 'klondike-1', spider: 'spider-1', freecell: 'freecell', hintAt: 0, checkedAt: 0, latest: '' }, store.get('prefs', {}));
   let stats = store.get('stats', {});
   const savePrefs = () => store.set('prefs', prefs);
 
@@ -507,6 +507,7 @@
   let locked = false;
   function sheet(title, parts, lock) {
     pause();
+    updateBox = null;
     locked = !!lock;
     const s = $('sheet');
     s.textContent = '';
@@ -515,7 +516,7 @@
     $('scrim').hidden = false;
     s.scrollTop = 0; s.focus();
   }
-  function closeSheet() { $('scrim').hidden = true; locked = false; resumeClock(); }
+  function closeSheet() { $('scrim').hidden = true; locked = false; updateBox = null; resumeClock(); }
   const row = (...b) => { const r = el('div', 'row'); r.append(...b); return r; };
   const closeRow = () => row(button('plain', T.close, closeSheet));
   $('scrim').addEventListener('click', ev => { if (ev.target === $('scrim') && !locked) closeSheet(); });
@@ -587,9 +588,59 @@
       themes.append(b);
     }
     sheet(T.settings, [el('h3', '', T.theme), themes, el('h3', '', T.language), option('fi', 'Suomi'), option('en', 'English'),
+      el('h3', '', updater ? T.version + ' ' + updater.version() : T.version), button('item', T.checkUpdates, checkUpdate),
       row(button('plain', T.resetStats, () => ask(T.resetAsk, T.resetWarn, T.reset, () => { stats = {}; store.set('stats', stats); })),
         button('plain', T.close, closeSheet))]);
   }
+
+  /* ---------- Updates: the Android app looks for a newer release on GitHub ---------- */
+  const updater = window.Android && Android.checkUpdate ? Android : null;
+  const DAY = 24 * 3600 * 1000;
+  let updateBox = null; // the open update window, or null
+
+  function newer(a, b) {
+    const x = a.split('.').map(Number), y = b.split('.').map(Number);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      const d = (x[i] || 0) - (y[i] || 0);
+      if (d) return d > 0;
+    }
+    return false;
+  }
+  const hasUpdate = () => !!updater && /^\d+(\.\d+)*$/.test(prefs.latest) && newer(prefs.latest, updater.version());
+  function showUpdate() { $('h-update').hidden = !hasUpdate(); }
+
+  function updateSheet(text, ...buttons) {
+    const box = el('p', '', text);
+    box.setAttribute('role', 'status');
+    sheet(T.update, [box, row(button('plain', T.close, closeSheet), ...buttons)]);
+    updateBox = box;
+  }
+  function checkUpdate() {
+    if (!updater) return updateSheet(T.updateWeb);
+    updateSheet(T.checking);
+    updateBox.checking = true;
+    updater.checkUpdate();
+  }
+  function installUpdate() {
+    updateSheet(T.loading);
+    updater.installUpdate();
+  }
+  const offerUpdate = () => updateSheet(T.newVersion.replace('#', prefs.latest) + ' ' + T.updateHow, button('primary', T.updateDo, installUpdate));
+
+  // Called by Android. States: latest (version), offline, progress (percent), confirm, cancelled, failed.
+  // Without an open update window only the button on the home page changes.
+  window.onUpdate = function (e) {
+    if (e.state === 'latest') { prefs.latest = e.version; prefs.checkedAt = Date.now(); savePrefs(); showUpdate(); }
+    if (!updateBox) return;
+    // The daily check may answer while another update window is open: leave that window alone.
+    if ((e.state === 'latest' || e.state === 'offline') && !updateBox.checking) return;
+    if (e.state === 'latest') { if (hasUpdate()) offerUpdate(); else updateSheet(T.upToDate.replace('#', updater.version())); }
+    if (e.state === 'offline') updateSheet(T.checkFailed, button('primary', T.retry, checkUpdate));
+    if (e.state === 'progress') updateBox.textContent = T.loading + ' ' + e.percent + ' %';
+    if (e.state === 'confirm') updateSheet(T.confirmInstall, button('primary', T.retry, installUpdate));
+    if (e.state === 'cancelled') offerUpdate();
+    if (e.state === 'failed') updateSheet(T.updateFailed, button('primary', T.retry, installUpdate));
+  };
 
   function rulesSheet() {
     const m = E.mode(game.state), ul = el('ul');
@@ -614,6 +665,7 @@
   $('finish').addEventListener('click', finishAll);
   $('unzoom').addEventListener('click', () => resetView(true));
   $('h-stats').addEventListener('click', () => statsSheet(prefs.klondike));
+  $('h-update').addEventListener('click', offerUpdate);
   $('h-settings').addEventListener('click', settingsSheet);
 
   // Called by the Android back button. Returns false when the app should go to the background.
@@ -655,5 +707,8 @@
   });
   setTheme();
   setLanguage();
+  showUpdate();
+  // Look once a day. The lower limit protects against the phone's clock being moved back.
+  if (updater && !(Date.now() - prefs.checkedAt < DAY && Date.now() >= prefs.checkedAt)) updater.checkUpdate();
   if (/[?&]debug/.test(location.search)) window.debugGame = { get: () => game, set(s) { game.state = s; render(); } };
 })();
