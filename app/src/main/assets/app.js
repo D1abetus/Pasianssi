@@ -20,7 +20,7 @@
       try { localStorage.setItem(k, s); } catch (e) { /* storage blocked: play without saving */ }
     }
   };
-  const prefs = Object.assign({ lang: 'fi', theme: 'green', klondike: 'klondike-1', spider: 'spider-1', freecell: 'freecell', hintAt: 0, checkedAt: 0, latest: '' }, store.get('prefs', {}));
+  const prefs = Object.assign({ lang: 'fi', theme: 'green', klondike: 'klondike-1', spider: 'spider-1', freecell: 'freecell', hintAt: 0 }, store.get('prefs', {}));
   let stats = store.get('stats', {});
   const savePrefs = () => store.set('prefs', prefs);
 
@@ -593,10 +593,10 @@
       setting(updater ? T.version + ' ' + updater.version() : T.version, button('plain', T.checkUpdates, checkUpdate)), buttons]);
   }
 
-  /* ---------- Updates: the Android app looks for a newer release on GitHub ---------- */
+  /* ---------- Updates: the Android app looks for a newer release on GitHub, only when asked in settings ---------- */
   const updater = window.Android && Android.checkUpdate ? Android : null;
-  const DAY = 24 * 3600 * 1000;
   let updateBox = null; // the open update window, or null
+  let latest = '';      // the newest version found
 
   function newer(a, b) {
     const x = a.split('.').map(Number), y = b.split('.').map(Number);
@@ -606,8 +606,7 @@
     }
     return false;
   }
-  const hasUpdate = () => !!updater && /^\d+(\.\d+)*$/.test(prefs.latest) && newer(prefs.latest, updater.version());
-  function showUpdate() { $('h-update').hidden = !hasUpdate(); }
+  const hasUpdate = () => /^\d+(\.\d+)*$/.test(latest) && newer(latest, updater.version());
 
   function updateSheet(text, ...buttons) {
     const box = el('p', '', text);
@@ -625,16 +624,14 @@
     updateSheet(T.loading);
     updater.installUpdate();
   }
-  const offerUpdate = () => updateSheet(T.newVersion.replace('#', prefs.latest) + ' ' + T.updateHow, button('primary', T.updateDo, installUpdate));
+  const offerUpdate = () => updateSheet(T.newVersion.replace('#', latest) + ' ' + T.updateHow, button('primary', T.updateDo, installUpdate));
 
   // Called by Android. States: latest (version), offline, progress (percent), confirm, cancelled, failed.
-  // Without an open update window only the button on the home page changes.
   window.onUpdate = function (e) {
-    if (e.state === 'latest') { prefs.latest = e.version; prefs.checkedAt = Date.now(); savePrefs(); showUpdate(); }
     if (!updateBox) return;
-    // The daily check may answer while another update window is open: leave that window alone.
+    // A check from a window that was closed may answer late: leave the window open now alone.
     if ((e.state === 'latest' || e.state === 'offline') && !updateBox.checking) return;
-    if (e.state === 'latest') { if (hasUpdate()) offerUpdate(); else updateSheet(T.upToDate.replace('#', updater.version())); }
+    if (e.state === 'latest') { latest = e.version; if (hasUpdate()) offerUpdate(); else updateSheet(T.upToDate.replace('#', updater.version())); }
     if (e.state === 'offline') updateSheet(T.checkFailed, button('primary', T.retry, checkUpdate));
     if (e.state === 'progress') updateBox.textContent = T.loading + ' ' + e.percent + ' %';
     if (e.state === 'confirm') updateSheet(T.confirmInstall, button('primary', T.retry, installUpdate));
@@ -665,7 +662,6 @@
   $('finish').addEventListener('click', finishAll);
   $('unzoom').addEventListener('click', () => resetView(true));
   $('h-stats').addEventListener('click', () => statsSheet(prefs.klondike));
-  $('h-update').addEventListener('click', offerUpdate);
   $('h-settings').addEventListener('click', settingsSheet);
 
   // Called by the Android back button. Returns false when the app should go to the background.
@@ -707,8 +703,5 @@
   });
   setTheme();
   setLanguage();
-  showUpdate();
-  // Look once a day. The lower limit protects against the phone's clock being moved back.
-  if (updater && !(Date.now() - prefs.checkedAt < DAY && Date.now() >= prefs.checkedAt)) updater.checkUpdate();
   if (/[?&]debug/.test(location.search)) window.debugGame = { get: () => game, set(s) { game.state = s; render(); } };
 })();

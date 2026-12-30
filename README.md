@@ -1,7 +1,7 @@
 # Pasianssi / Solitaire (Android)
 
 Klondike (draw 1 or 3), Spider (1, 2 or 4 suits) and FreeCell, in Finnish and English.
-No ads. The network is used only to look for updates. Android 8.0 or later.
+No ads. The network is used only when the user checks for updates in settings. Android 8.0 or later.
 
 - `app/src/main/assets/engine.js` game rules and hints, no user interface
 - `app/src/main/assets/app.js`, `style.css`, `i18n.js` user interface and texts
@@ -16,7 +16,7 @@ Test the rules: `node test/engine.test.js`
 Build: `./build.sh out.apk` (requirements are at the top of the script). `build.gradle` is
 there for opening the project in Android Studio; that route has not been tried yet.
 
-The app looks for updates once a day and from a button in settings. It finds a published release (not a draft)
+The app looks for updates only when the button in settings is pressed. It finds a published release (not a draft)
 whose tag is the version number, such as `2.0`, and which has the APK attached. The repository has to be public.
 
 To publish a version: build and sign it, copy the APK to `release/Pasianssi.apk` and push to `main`.
