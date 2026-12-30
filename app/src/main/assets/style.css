@@ -2,14 +2,15 @@
 :root, [data-table] {
   --felt: #123f38; --felt-deep: #0c2f2a; --line: #3b6a60; --mist: #b9d3ca; --paper: #fffdf7;
   --ink: #1b2624; --red: #c5301f; --back: #a8402c; --glow: #ffc94d; --mark: #ffc94d;
-  --text: #fffdf7; /* on the table; --ink is for cards and dialogs */
+  --text: #fffdf7; /* on the table and in dialogs; --ink is for cards */
+  --sheet: #1a4a42; --button: #2a6156; /* dialogs and the buttons in them */
 }
 :root { --w: 48px; }
 /* Themes. app.js reads these colours for the Android system bars. */
-[data-table=blue] { --felt: #163c62; --felt-deep: #0e2a47; --line: #41698f; --mist: #bcd3e8; --back: #7d2f49; }
-[data-table=wine] { --felt: #571f30; --felt-deep: #3c1320; --line: #8b4d5f; --mist: #e8c8d0; --back: #2c4d70; }
-[data-table=night] { --felt: #17191d; --felt-deep: #0c0e11; --line: #4b515c; --mist: #b9bfc9; --paper: #eceae3; --text: #f1f0eb; --back: #3f5876; }
-[data-table=light] { --felt: #dbe7df; --felt-deep: #c3d5ca; --line: #8aa496; --mist: #3a5247; --text: #1b2624; --back: #2f6a5a; --glow: #f2a31b; --mark: #c2410c; }
+[data-table=blue] { --felt: #163c62; --felt-deep: #0e2a47; --line: #41698f; --mist: #bcd3e8; --back: #7d2f49; --sheet: #1b456f; --button: #2b5a88; }
+[data-table=wine] { --felt: #571f30; --felt-deep: #3c1320; --line: #8b4d5f; --mist: #e8c8d0; --back: #2c4d70; --sheet: #652639; --button: #7d394d; }
+[data-table=night] { --felt: #17191d; --felt-deep: #0c0e11; --line: #4b515c; --mist: #b9bfc9; --paper: #eceae3; --text: #f1f0eb; --back: #3f5876; --sheet: #1f2227; --button: #30343c; }
+[data-table=light] { --felt: #dbe7df; --felt-deep: #c3d5ca; --line: #8aa496; --mist: #3a5247; --text: #1b2624; --back: #2f6a5a; --glow: #f2a31b; --mark: #c2410c; --sheet: #f8fbf8; --button: #dbe7df; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; overflow: hidden; background: var(--felt); color: var(--text);
@@ -76,24 +77,25 @@ h1 { font-size: 34px; line-height: 1.1; margin: 6px 0 0; letter-spacing: -.01em;
 
 /* Sheets */
 #scrim { position: fixed; inset: 0; z-index: 20; background: #04110fb3; display: flex; align-items: center; justify-content: center; padding: 16px; }
-#sheet { background: var(--paper); color: var(--ink); width: 100%; max-width: 420px; max-height: 100%; overflow-y: auto; border-radius: 16px; box-shadow: 0 12px 40px #0008; padding: 22px 20px 20px; outline: 0; }
-#sheet h2 { margin: 0 0 8px; font-size: 23px; line-height: 1.2; }
-#sheet h3 { margin: 18px 0 4px; font-size: 16px; }
+#sheet { background: var(--sheet); color: var(--text); width: 100%; max-width: 420px; max-height: 100%; overflow-y: auto; border-radius: 20px; box-shadow: 0 12px 40px #0008; padding: 22px 20px 20px; outline: 0; }
+#sheet h2 { margin: 0 0 10px; font-size: 25px; line-height: 1.2; }
 #sheet p { margin: 0 0 12px; }
 #sheet ul { padding-left: 20px; margin: 0 0 12px; } #sheet li { margin: 0 0 8px; }
 #sheet .row { display: flex; gap: 10px; margin-top: 18px; } #sheet .row button { flex: 1; }
-.plain { min-height: 48px; border: 1px solid #b7bfbb; border-radius: 10px; padding: 0 16px; }
-.item { display: block; width: 100%; text-align: left; min-height: 52px; border-bottom: 1px solid #dfe0d8; }
-.item[aria-pressed=true] { font-weight: 700; } .item[aria-pressed=true]::after { content: '✓'; float: right; }
+#sheet .primary { border-radius: 12px; }
+#sheet .stack { flex-direction: column; } #sheet .stack button { flex: none; }
+.setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-height: 52px; }
+.setting .seg button { padding: 0 14px; } .setting .plain { font-size: 15px; }
+.plain { min-height: 48px; background: var(--button); border-radius: 12px; padding: 0 16px; font-weight: 600; }
+.item { display: block; width: 100%; text-align: left; min-height: 52px; border-bottom: 1px solid var(--line); }
 dl { display: grid; grid-template-columns: 1fr auto; gap: 7px 16px; margin: 12px 0; font-variant-numeric: tabular-nums; }
 dd { margin: 0; font-weight: 600; text-align: right; }
-#sheet .seg { background: #e6e8df; } #sheet .seg button { color: #48544f; } #sheet .seg button[aria-pressed=true] { background: var(--paper); color: var(--ink); }
 #sheet .seg.sub { margin-top: 8px; }
 
-.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin: 6px 0 4px; }
-.themes button { border: 1px solid #b7bfbb; border-radius: 12px; padding: 5px 5px 8px; font-size: 14px; line-height: 1.2; }
-.themes button[aria-pressed=true] { outline: 3px solid var(--ink); outline-offset: -1px; font-weight: 700; }
-.themes i { --w: 26px; position: relative; display: block; height: 52px; margin-bottom: 6px; border-radius: 8px; background: var(--felt); }
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; margin: 4px 0 8px; }
+.themes button { border: 1px solid var(--line); border-radius: 14px; padding: 5px 5px 8px; font-weight: 600; font-size: 14px; line-height: 1.2; }
+.themes button[aria-pressed=true] { outline: 3px solid var(--mark); outline-offset: -1px; }
+.themes i { --w: 26px; position: relative; display: block; height: 52px; margin-bottom: 6px; border-radius: 10px; background: var(--felt); box-shadow: inset 0 0 0 1px var(--line); }
 .themes .card { top: 7px; left: calc(50% - 28px); } .themes .card + .card { left: calc(50% + 2px); }
 
 /* Phone held sideways: app.js sets .wide from the size of the page itself */

@@ -568,16 +568,14 @@
   }
 
   function settingsSheet() {
-    const option = (v, label) => {
-      const b = button('item', label, () => { prefs.lang = v; savePrefs(); setLanguage(); settingsSheet(); });
-      b.setAttribute('aria-pressed', (prefs.lang === 'en' ? 'en' : 'fi') === v);
-      return b;
-    };
+    const again = () => { const y = $('sheet').scrollTop; settingsSheet(); $('sheet').scrollTop = y; };
+    const setting = (label, control) => { const r = el('div', 'setting'); r.append(el('span', '', label), control); return r; };
+    const languages = segments([['fi', 'Suomi'], ['en', 'English']], prefs.lang === 'en' ? 'en' : 'fi',
+      v => { prefs.lang = v; savePrefs(); setLanguage(); again(); });
     const themes = el('div', 'themes');
     for (const v of THEMES) {
       const b = button('', '', () => {
-        prefs.theme = v; savePrefs(); setTheme();
-        const y = $('sheet').scrollTop; settingsSheet(); $('sheet').scrollTop = y;
+        prefs.theme = v; savePrefs(); setTheme(); again();
       });
       b.setAttribute('aria-pressed', prefs.theme === v);
       const table = el('i'), face = cardElement(1);
@@ -587,10 +585,12 @@
       b.append(table, T[v]);
       themes.append(b);
     }
-    sheet(T.settings, [el('h3', '', T.theme), themes, el('h3', '', T.language), option('fi', 'Suomi'), option('en', 'English'),
-      el('h3', '', updater ? T.version + ' ' + updater.version() : T.version), button('item', T.checkUpdates, checkUpdate),
-      row(button('plain', T.resetStats, () => ask(T.resetAsk, T.resetWarn, T.reset, () => { stats = {}; store.set('stats', stats); })),
-        button('plain', T.close, closeSheet))]);
+    const buttons = row(
+      button('plain', T.resetStats, () => ask(T.resetAsk, T.resetWarn, T.reset, () => { stats = {}; store.set('stats', stats); })),
+      button('plain', T.close, closeSheet));
+    buttons.classList.add('stack');
+    sheet(T.settings, [setting(T.language, languages), setting(T.theme, ''), themes,
+      setting(updater ? T.version + ' ' + updater.version() : T.version, button('plain', T.checkUpdates, checkUpdate)), buttons]);
   }
 
   /* ---------- Updates: the Android app looks for a newer release on GitHub ---------- */
